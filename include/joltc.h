@@ -75,6 +75,7 @@ typedef struct JPH_SimShapeFilter						JPH_SimShapeFilter;
 
 typedef struct JPH_PhysicsStepListener					JPH_PhysicsStepListener;
 typedef struct JPH_PhysicsSystem						JPH_PhysicsSystem;
+typedef struct JPH_StateRecorder						JPH_StateRecorder;
 typedef struct JPH_PhysicsMaterial						JPH_PhysicsMaterial;
 
 typedef struct JPH_LinearCurve							JPH_LinearCurve;
@@ -156,6 +157,17 @@ typedef enum JPH_PhysicsUpdateError {
 	_JPH_PhysicsUpdateError_Count,
 	_JPH_PhysicsUpdateError_Force32 = 0x7fffffff
 } JPH_PhysicsUpdateError;
+
+typedef enum JPH_StateRecorderState {
+	JPH_StateRecorderState_None = 0,
+	JPH_StateRecorderState_Global = 1 << 0,
+	JPH_StateRecorderState_Bodies = 1 << 1,
+	JPH_StateRecorderState_Contacts = 1 << 2,
+	JPH_StateRecorderState_Constraints = 1 << 3,
+	JPH_StateRecorderState_All = JPH_StateRecorderState_Global | JPH_StateRecorderState_Bodies | JPH_StateRecorderState_Contacts | JPH_StateRecorderState_Constraints,
+
+	_JPH_StateRecorderState_Force32 = 0x7fffffff
+} JPH_StateRecorderState;
 
 typedef enum JPH_BodyType {
 	JPH_BodyType_Rigid = 0,
@@ -1112,6 +1124,27 @@ JPH_CAPI void JPH_PhysicsSystem_GetPhysicsSettings(JPH_PhysicsSystem* system, JP
 
 JPH_CAPI void JPH_PhysicsSystem_OptimizeBroadPhase(JPH_PhysicsSystem* system);
 JPH_CAPI JPH_PhysicsUpdateError JPH_PhysicsSystem_Update(JPH_PhysicsSystem* system, float deltaTime, int collisionSteps, JPH_TempAllocator* tempAllocator, JPH_JobSystem* jobSystem);
+
+/* Appends the system's state to the recorder's bytes; state is a combination of JPH_StateRecorderState flags */
+JPH_CAPI void JPH_PhysicsSystem_SaveState(JPH_PhysicsSystem* system, JPH_StateRecorder* recorder, JPH_StateRecorderState state);
+/* Restores the system's state from the recorder's read position. The system must already hold the same bodies (with
+   the same JPH_BodyID) and constraints. Returns false if Jolt refuses the state, in which case the system may be partly
+   restored. A complete restore also leaves JPH_StateRecorder_IsFailed false and JPH_StateRecorder_IsEOF true. */
+JPH_CAPI bool JPH_PhysicsSystem_RestoreState(JPH_PhysicsSystem* system, JPH_StateRecorder* recorder);
+
+/* JPH_StateRecorder: the bytes of a saved state, held in memory */
+JPH_CAPI JPH_StateRecorder* JPH_StateRecorder_Create(void);
+JPH_CAPI void JPH_StateRecorder_Destroy(JPH_StateRecorder* recorder);
+/* Number of bytes held */
+JPH_CAPI uint64_t JPH_StateRecorder_GetSize(const JPH_StateRecorder* recorder);
+/* Copies every held byte to destination. Returns false, copying nothing, if destination is null or size is not JPH_StateRecorder_GetSize */
+JPH_CAPI bool JPH_StateRecorder_CopyTo(const JPH_StateRecorder* recorder, void* destination, uint64_t size);
+/* Replaces the held bytes with a copy of source (nothing if source is null), moves the read position to the start and clears the failed flag */
+JPH_CAPI void JPH_StateRecorder_SetData(JPH_StateRecorder* recorder, const void* source, uint64_t size);
+/* True once a read has asked for more bytes than remained */
+JPH_CAPI bool JPH_StateRecorder_IsFailed(const JPH_StateRecorder* recorder);
+/* True when the read position is at the end of the held bytes */
+JPH_CAPI bool JPH_StateRecorder_IsEOF(const JPH_StateRecorder* recorder);
 
 JPH_CAPI JPH_BodyInterface* JPH_PhysicsSystem_GetBodyInterface(JPH_PhysicsSystem* system);
 JPH_CAPI JPH_BodyInterface* JPH_PhysicsSystem_GetBodyInterfaceNoLock(JPH_PhysicsSystem* system);

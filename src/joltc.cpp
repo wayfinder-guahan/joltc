@@ -1125,6 +1125,116 @@ JPH_PhysicsUpdateError JPH_PhysicsSystem_Update(JPH_PhysicsSystem* system, float
 		);
 }
 
+/* JPH_StateRecorder */
+
+// The bytes of a saved state, in memory. Unlike JPH::StateRecorderImpl (a std::stringstream, whose end-of-file flag is
+// set only by a read past the end, which also fails the stream), IsEOF is true as soon as the last byte has been read,
+// so a caller can tell a restore that read every byte from one that left bytes over. Validation is not supported.
+class JoltcStateRecorder final : public JPH::StateRecorder
+{
+public:
+	virtual void WriteBytes(const void* inData, size_t inNumBytes) override
+	{
+		const JPH::uint8* data = static_cast<const JPH::uint8*>(inData);
+		mData.insert(mData.end(), data, data + inNumBytes);
+	}
+
+	virtual void ReadBytes(void* outData, size_t inNumBytes) override
+	{
+		if (mFailed || inNumBytes > mData.size() - mReadPosition)
+		{
+			mFailed = true;
+			mReadPosition = mData.size();
+			memset(outData, 0, inNumBytes);
+			return;
+		}
+
+		memcpy(outData, mData.data() + mReadPosition, inNumBytes);
+		mReadPosition += inNumBytes;
+	}
+
+	virtual bool IsEOF() const override { return mReadPosition >= mData.size(); }
+	virtual bool IsFailed() const override { return mFailed; }
+
+	size_t GetSize() const { return mData.size(); }
+	const JPH::uint8* GetData() const { return mData.data(); }
+
+	void SetData(const void* inData, size_t inNumBytes)
+	{
+		mData.clear();
+		if (inData != nullptr && inNumBytes > 0)
+			WriteBytes(inData, inNumBytes);
+		mReadPosition = 0;
+		mFailed = false;
+	}
+
+private:
+	JPH::Array<JPH::uint8> mData;
+	size_t mReadPosition = 0;
+	bool mFailed = false;
+};
+
+static inline JoltcStateRecorder* AsStateRecorder(JPH_StateRecorder* recorder) { return reinterpret_cast<JoltcStateRecorder*>(recorder); }
+static inline const JoltcStateRecorder* AsStateRecorder(const JPH_StateRecorder* recorder) { return reinterpret_cast<const JoltcStateRecorder*>(recorder); }
+
+JPH_StateRecorder* JPH_StateRecorder_Create(void)
+{
+	return reinterpret_cast<JPH_StateRecorder*>(new JoltcStateRecorder());
+}
+
+void JPH_StateRecorder_Destroy(JPH_StateRecorder* recorder)
+{
+	if (recorder)
+		delete AsStateRecorder(recorder);
+}
+
+uint64_t JPH_StateRecorder_GetSize(const JPH_StateRecorder* recorder)
+{
+	JPH_ASSERT(recorder);
+	return AsStateRecorder(recorder)->GetSize();
+}
+
+bool JPH_StateRecorder_CopyTo(const JPH_StateRecorder* recorder, void* destination, uint64_t size)
+{
+	JPH_ASSERT(recorder);
+	const JoltcStateRecorder* joltRecorder = AsStateRecorder(recorder);
+	if (destination == nullptr || size != joltRecorder->GetSize())
+		return false;
+	if (size > 0)
+		memcpy(destination, joltRecorder->GetData(), static_cast<size_t>(size));
+	return true;
+}
+
+void JPH_StateRecorder_SetData(JPH_StateRecorder* recorder, const void* source, uint64_t size)
+{
+	JPH_ASSERT(recorder);
+	AsStateRecorder(recorder)->SetData(source, static_cast<size_t>(size));
+}
+
+bool JPH_StateRecorder_IsFailed(const JPH_StateRecorder* recorder)
+{
+	JPH_ASSERT(recorder);
+	return AsStateRecorder(recorder)->IsFailed();
+}
+
+bool JPH_StateRecorder_IsEOF(const JPH_StateRecorder* recorder)
+{
+	JPH_ASSERT(recorder);
+	return AsStateRecorder(recorder)->IsEOF();
+}
+
+void JPH_PhysicsSystem_SaveState(JPH_PhysicsSystem* system, JPH_StateRecorder* recorder, JPH_StateRecorderState state)
+{
+	JPH_ASSERT(system && recorder);
+	AsPhysicsSystem(system)->SaveState(*AsStateRecorder(recorder), static_cast<JPH::EStateRecorderState>(state));
+}
+
+bool JPH_PhysicsSystem_RestoreState(JPH_PhysicsSystem* system, JPH_StateRecorder* recorder)
+{
+	JPH_ASSERT(system && recorder);
+	return AsPhysicsSystem(system)->RestoreState(*AsStateRecorder(recorder));
+}
+
 JPH_BodyInterface* JPH_PhysicsSystem_GetBodyInterface(JPH_PhysicsSystem* system)
 {
 	return reinterpret_cast<JPH_BodyInterface*>(&AsPhysicsSystem(system)->GetBodyInterface());
